@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
   "installCommand": "pnpm install --filter @devcrew/web...",
   "buildCommand": "pnpm --filter @devcrew/web build",
   "outputDirectory": "apps/web/dist",

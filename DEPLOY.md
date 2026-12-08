@@ -68,7 +68,8 @@ Use this if you want managed PaaS links without administering a Linux VM.
    - `GITHUB_OAUTH_CALLBACK_URL=https://<your-zorvexa-api>.onrender.com/api/v1/github/oauth/callback`
 
 ### 3. Deploy Frontend to Vercel (`vercel.json`)
-1. In Vercel Dashboard: **Add New -> Project -> Import your GitHub repo** (keep Root Directory at repo root `.`).
+1. In Vercel Dashboard: **Add New -> Project -> Import your GitHub repo** (keep **Root Directory** at repo root `.` and **Framework Preset** as **Other**; leave **Build Command** and **Output Directory** overrides OFF so `vercel.json` controls `apps/web/dist`).
+   *(If you instead set Root Directory to `apps/web`, `apps/web/vercel.json` handles it with `outputDirectory: "dist"`.)*
 2. Add Environment Variables in Vercel:
    - `VITE_API_BASE_URL=https://<your-zorvexa-api>.onrender.com/api/v1`
    - `VITE_SOCKET_URL=https://<your-zorvexa-api>.onrender.com`
