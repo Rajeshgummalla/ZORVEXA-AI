@@ -12,6 +12,20 @@ export function getRedisClient() {
   return redisClient;
 }
 
+export function buildRedisConnectionOptions(redisUrl, overrides = {}) {
+  const useTls = typeof redisUrl === 'string' && redisUrl.trim().toLowerCase().startsWith('rediss://');
+  return {
+    connectTimeout: 10000,
+    keepAlive: 30000,
+    retryStrategy: (times) => {
+      // Never return null; recover indefinitely with capped exponential backoff on Redis outages
+      return Math.min(Math.max(times, 1) * 500, 15000);
+    },
+    ...(useTls ? { tls: {}, family: 4 } : {}),
+    ...overrides,
+  };
+}
+
 /**
  * Initialize a lazy Redis client using REDIS_URL.
  */
@@ -25,16 +39,14 @@ export async function connectRedis() {
     return redisClient.status === 'ready';
   }
 
-  redisClient = new Redis(env.REDIS_URL, {
-    lazyConnect: true,
-    maxRetriesPerRequest: 2,
-    connectTimeout: 4000,
-    enableReadyCheck: true,
-    retryStrategy: (times) => {
-      // Never return null; recover indefinitely with capped exponential backoff on Redis outages
-      return Math.min(Math.max(times, 1) * 500, 15000);
-    },
-  });
+  redisClient = new Redis(
+    env.REDIS_URL,
+    buildRedisConnectionOptions(env.REDIS_URL, {
+      lazyConnect: true,
+      maxRetriesPerRequest: 2,
+      enableReadyCheck: true,
+    })
+  );
 
   redisClient.on('connect', () => {
     logger.info('Redis socket connecting');

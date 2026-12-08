@@ -10,8 +10,19 @@ const rootEnvPath = path.resolve(__dirname, '../../../../.env');
 dotenv.config({ path: rootEnvPath });
 dotenv.config();
 
-function normalizeUrlWithDefaultScheme(value) {
+function stripSurroundingQuotes(value) {
   const trimmed = String(value || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function normalizeUrlWithDefaultScheme(value) {
+  const trimmed = stripSurroundingQuotes(value);
   if (!trimmed) {
     return trimmed;
   }
@@ -31,8 +42,8 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(200),
-  MONGODB_URI: z.string().optional().default(''),
-  REDIS_URL: z.string().optional().default(''),
+  MONGODB_URI: z.preprocess((val) => stripSurroundingQuotes(val), z.string().optional().default('')),
+  REDIS_URL: z.preprocess((val) => stripSurroundingQuotes(val), z.string().optional().default('')),
   AI_ENGINE_URL: z.preprocess(
     (val) => (val === undefined || val === '' ? 'http://localhost:8000' : normalizeUrlWithDefaultScheme(val)),
     z.string().url()

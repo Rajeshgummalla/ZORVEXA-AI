@@ -1,6 +1,7 @@
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { env } from '../config/env.js';
+import { buildRedisConnectionOptions } from '../config/redis.js';
 import { logger } from '../utils/logger.js';
 
 export const REVIEW_QUEUE_NAME = 'devcrew-reviews';
@@ -16,11 +17,13 @@ function getBullConnection() {
     return null;
   }
   if (!queueConnection) {
-    queueConnection = new Redis(env.REDIS_URL, {
-      maxRetriesPerRequest: null,
-      enableReadyCheck: false,
-      retryStrategy: (times) => Math.min(Math.max(times, 1) * 500, 15000),
-    });
+    queueConnection = new Redis(
+      env.REDIS_URL,
+      buildRedisConnectionOptions(env.REDIS_URL, {
+        maxRetriesPerRequest: null,
+        enableReadyCheck: false,
+      })
+    );
     queueConnection.on('error', (error) => {
       logger.warn({ err: error.message }, 'BullMQ queue Redis connection error');
     });

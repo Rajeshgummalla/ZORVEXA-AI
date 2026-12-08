@@ -3,6 +3,7 @@ import { UnrecoverableError, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { AUDIT_ACTIONS, REVIEW_STATUS } from '@devcrew/shared-types';
 import { env } from '../config/env.js';
+import { buildRedisConnectionOptions } from '../config/redis.js';
 import { logger } from '../utils/logger.js';
 import {
   enqueueDeadLetterReview,
@@ -670,11 +671,13 @@ export function startReviewWorker() {
     return reviewWorker;
   }
 
-  workerConnection = new Redis(env.REDIS_URL, {
-    maxRetriesPerRequest: null,
-    enableReadyCheck: false,
-    retryStrategy: (times) => Math.min(Math.max(times, 1) * 500, 15000),
-  });
+  workerConnection = new Redis(
+    env.REDIS_URL,
+    buildRedisConnectionOptions(env.REDIS_URL, {
+      maxRetriesPerRequest: null,
+      enableReadyCheck: false,
+    })
+  );
   workerConnection.on('error', (error) => {
     logger.warn({ err: error.message }, 'BullMQ review worker Redis error');
   });
