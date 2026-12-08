@@ -1,0 +1,222 @@
+# Production Docker Compose stack for a single Linux VM (Oracle Cloud Always Free, AWS EC2, etc.)
+# Uses external MongoDB Atlas (MONGODB_URI) to keep VM memory free for AI & Sandbox containers,
+# retains full kernel/network isolation on sandbox-runner, and provides automatic HTTPS via Caddy.
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: zorvexa-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    volumes:
+      - redis_data:/data
+    networks:
+      - devcrew_internal
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  sandbox-runner:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/sandbox.Dockerfile
+    container_name: zorvexa-sandbox-runner
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: "1.0"
+    environment:
+      SANDBOX_ENV: production
+      INTERNAL_SANDBOX_TOKEN: ${SANDBOX_RUNNER_TOKEN:-${INTERNAL_SERVICE_SECRET:?Set INTERNAL_SERVICE_SECRET in .env}}
+    networks:
+      - devcrew_sandbox
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, urllib.request; req = urllib.request.Request('http://127.0.0.1:8090/internal/sandbox/health', headers={'X-Internal-Sandbox-Token': os.environ.get('INTERNAL_SANDBOX_TOKEN', '')}); urllib.request.urlopen(req, timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  ai-engine:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/ai-engine.Dockerfile
+    container_name: zorvexa-ai-engine
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-ZORVEXA AI}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      AI_ENGINE_HOST: 0.0.0.0
+      AI_ENGINE_PORT: 8000
+      AI_ENGINE_ENV: production
+      AI_ENGINE_LOG_LEVEL: ${AI_ENGINE_LOG_LEVEL:-INFO}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?Set INTERNAL_SERVICE_SECRET in .env}
+      SANDBOX_RUNNER_URL: http://sandbox-runner:8090
+      SANDBOX_RUNNER_REQUIRED: "true"
+      SANDBOX_RUNNER_TOKEN: ${SANDBOX_RUNNER_TOKEN:-${INTERNAL_SERVICE_SECRET:?Set INTERNAL_SERVICE_SECRET in .env}}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_REALTIME_MODEL: ${OPENAI_REALTIME_MODEL:-gpt-realtime}
+      OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-gpt-4o-mini-transcribe}
+      OPENAI_TTS_MODEL: ${OPENAI_TTS_MODEL:-gpt-4o-mini-tts}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_FALLBACK_MODELS: ${LLM_FALLBACK_MODELS:-}
+      SECONDARY_LLM_PROVIDER: ${SECONDARY_LLM_PROVIDER:-}
+      SECONDARY_LLM_API_KEY: ${SECONDARY_LLM_API_KEY:-}
+      SECONDARY_LLM_BASE_URL: ${SECONDARY_LLM_BASE_URL:-}
+      SECONDARY_LLM_MODEL: ${SECONDARY_LLM_MODEL:-}
+    depends_on:
+      sandbox-runner:
+        condition: service_healthy
+    networks:
+      - devcrew_internal
+      - devcrew_sandbox
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, urllib.request; req = urllib.request.Request('http://127.0.0.1:8000/internal/health', headers={'X-Internal-Service-Token': os.environ.get('INTERNAL_SERVICE_SECRET', '')}); urllib.request.urlopen(req, timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: zorvexa-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      APP_NAME: ${APP_NAME:-ZORVEXA AI}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      API_PORT: 5000
+      API_HOST: 0.0.0.0
+      CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN (e.g. https://yourdomain.com) in .env}
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MONGODB_URI: ${MONGODB_URI:?Set MONGODB_URI in .env}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
+      AI_ENGINE_URL: http://ai-engine:8000
+      AI_ENGINE_TIMEOUT_MS: ${AI_ENGINE_TIMEOUT_MS:-20000}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:?Set INTERNAL_SERVICE_SECRET in .env}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_OAUTH_CALLBACK_URL: ${GITHUB_OAUTH_CALLBACK_URL:-}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-razorpay}
+      BILLING_CURRENCY: ${BILLING_CURRENCY:-INR}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RAZORPAY_PLAN_PRO_MONTHLY: ${RAZORPAY_PLAN_PRO_MONTHLY:-}
+      RAZORPAY_PLAN_PRO_YEARLY: ${RAZORPAY_PLAN_PRO_YEARLY:-}
+      RAZORPAY_PLAN_ENTERPRISE_MONTHLY: ${RAZORPAY_PLAN_ENTERPRISE_MONTHLY:-}
+      RAZORPAY_PLAN_ENTERPRISE_YEARLY: ${RAZORPAY_PLAN_ENTERPRISE_YEARLY:-}
+      UPI_QR_ENABLED: ${UPI_QR_ENABLED:-true}
+      UPI_VPA: ${UPI_VPA:-g.ganapathirajesh@ptyes}
+      UPI_PAYEE_NAME: ${UPI_PAYEE_NAME:-Gummalla Ganapathirajesh}
+      UPI_QR_IMAGE_URL: ${UPI_QR_IMAGE_URL:-/upi-qr.jpg}
+    depends_on:
+      redis:
+        condition: service_healthy
+      ai-engine:
+        condition: service_healthy
+    networks:
+      - devcrew_internal
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5000/api/v1/health').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+    container_name: zorvexa-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - devcrew_public
+      - devcrew_internal
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: zorvexa-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    volumes:
+      - ./infrastructure/docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    networks:
+      - devcrew_public
+
+volumes:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  devcrew_public:
+    driver: bridge
+  devcrew_internal:
+    driver: bridge
+  devcrew_sandbox:
+    driver: bridge
+    internal: true

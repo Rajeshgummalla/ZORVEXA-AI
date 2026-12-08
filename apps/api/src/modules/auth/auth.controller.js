@@ -12,23 +12,26 @@ function buildRequestContext(req) {
   };
 }
 
+function buildRefreshCookieOptions() {
+  const sameSite = env.cookieSameSite || 'lax';
+  const secure = sameSite === 'none' ? true : Boolean(env.cookieSecure);
+  return {
+    httpOnly: true,
+    secure,
+    sameSite,
+    path: '/api/v1/auth',
+  };
+}
+
 function setRefreshCookie(res, refreshToken) {
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
-    httpOnly: true,
-    secure: env.isProduction,
-    sameSite: 'lax',
-    path: '/api/v1/auth',
+    ...buildRefreshCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
 }
 
 function clearRefreshCookie(res) {
-  res.clearCookie(REFRESH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: env.isProduction,
-    sameSite: 'lax',
-    path: '/api/v1/auth',
-  });
+  res.clearCookie(REFRESH_COOKIE_NAME, buildRefreshCookieOptions());
 }
 
 export async function register(req, res, next) {

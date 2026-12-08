@@ -223,6 +223,11 @@ def create_app() -> FastAPI:
     )
     app.include_router(internal_router)
 
+    @app.get("/health", tags=["health"])
+    def public_health() -> dict[str, str]:
+        """Minimal unauthenticated liveness check for cloud load balancers and Render health checks."""
+        return {"status": "healthy", "service": "devcrew-ai-engine"}
+
     @app.exception_handler(LLMProviderUnavailableError)
     async def handle_llm_unavailable(_request: Request, exc: LLMProviderUnavailableError):
         return JSONResponse(

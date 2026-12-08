@@ -31,6 +31,12 @@ def verify_sandbox_token(x_internal_sandbox_token: str | None = Header(default=N
 app = FastAPI(title="ZORVEXA Isolated Sandbox Runner", docs_url=None, redoc_url=None, openapi_url=None)
 
 
+@app.get("/health")
+def public_health() -> dict[str, str]:
+    """Minimal unauthenticated liveness probe for container orchestrators and Render."""
+    return {"status": "healthy", "service": "devcrew-sandbox-runner"}
+
+
 @app.get("/internal/sandbox/health", dependencies=[Depends(verify_sandbox_token)])
 def sandbox_health() -> dict:
     return {"status": "healthy", "service": "devcrew-sandbox-runner", "uid": os.getuid() if hasattr(os, "getuid") else None}

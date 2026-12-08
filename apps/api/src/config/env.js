@@ -10,19 +10,33 @@ const rootEnvPath = path.resolve(__dirname, '../../../../.env');
 dotenv.config({ path: rootEnvPath });
 dotenv.config();
 
+function normalizeUrlWithDefaultScheme(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
+    return trimmed;
+  }
+  return /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_NAME: z.string().default('ZORVEXA AI'),
   APP_VERSION: z.string().default('0.1.0'),
-  API_PORT: z.coerce.number().int().positive().default(5000),
+  PORT: z.coerce.number().int().positive().optional(),
+  API_PORT: z.coerce.number().int().positive().optional(),
   API_HOST: z.string().default('0.0.0.0'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  COOKIE_SECURE: z.string().optional().default(''),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(200),
   MONGODB_URI: z.string().optional().default(''),
   REDIS_URL: z.string().optional().default(''),
-  AI_ENGINE_URL: z.string().url().default('http://localhost:8000'),
+  AI_ENGINE_URL: z.preprocess(
+    (val) => (val === undefined || val === '' ? 'http://localhost:8000' : normalizeUrlWithDefaultScheme(val)),
+    z.string().url()
+  ),
   AI_ENGINE_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
   INTERNAL_SERVICE_SECRET: z.string().optional().default(''),
   JWT_ACCESS_SECRET: z.string().optional().default(''),
@@ -89,11 +103,22 @@ const effectiveEncryptionKey =
     ? '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
     : '');
 
+const effectiveApiPort = config.PORT || config.API_PORT || 5000;
+const cookieSecure =
+  config.COOKIE_SAME_SITE === 'none'
+    ? true
+    : config.COOKIE_SECURE
+      ? config.COOKIE_SECURE.toLowerCase() === 'true'
+      : config.NODE_ENV === 'production';
+
 export const env = Object.freeze({
   ...config,
+  API_PORT: effectiveApiPort,
   JWT_ACCESS_SECRET: effectiveJwtAccessSecret,
   JWT_REFRESH_SECRET: effectiveJwtRefreshSecret,
   ENCRYPTION_KEY: effectiveEncryptionKey,
+  cookieSameSite: config.COOKIE_SAME_SITE,
+  cookieSecure,
   isProduction: config.NODE_ENV === 'production',
   isTest: config.NODE_ENV === 'test',
   corsOrigins: config.CORS_ORIGIN.split(',')

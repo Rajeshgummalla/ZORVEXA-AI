@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const apiTimeoutMs = Number(import.meta.env.VITE_API_TIMEOUT_MS) || 15000;
 
 let accessTokenGetter = () => null;
 let onSessionRefreshed = () => {};
@@ -14,7 +15,7 @@ export function configureApiAuth({ getAccessToken, handleRefreshed, handleExpire
 
 export const apiClient = axios.create({
   baseURL,
-  timeout: 10000,
+  timeout: apiTimeoutMs,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',

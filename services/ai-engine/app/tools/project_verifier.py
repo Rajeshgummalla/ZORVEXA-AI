@@ -645,6 +645,8 @@ def _delegate_to_sandbox_service(
     settings: Settings,
 ) -> tuple[str, list[VerificationCheckSchema]]:
     runner_url = settings.sandbox_runner_url.strip().rstrip("/")
+    if runner_url and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", runner_url):
+        runner_url = f"http://{runner_url}"
     token = (settings.sandbox_runner_token or settings.internal_service_secret or "").strip()
     headers = {"X-Internal-Sandbox-Token": token} if token else {}
 
