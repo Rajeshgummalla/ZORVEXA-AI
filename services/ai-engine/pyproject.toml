@@ -1,0 +1,25 @@
+[project]
+name = "devcrew-ai-engine"
+version = "0.1.0"
+description = "DevCrew AI - Python FastAPI Multi-Agent Orchestration Engine"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi==0.115.8",
+  "uvicorn[standard]==0.34.0",
+  "pydantic==2.10.6",
+  "pydantic-settings==2.7.1",
+  "httpx==0.28.1",
+  "langgraph==0.2.74",
+  "langchain-core==0.3.40",
+  "langchain-openai==0.3.7",
+  "openai==1.65.4",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.3.4",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

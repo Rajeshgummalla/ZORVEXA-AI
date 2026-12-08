@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #050816;
+  }
+}
+
+@keyframes zorvexaBeam {
+  0% {
+    stroke-dashoffset: 36;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes zorvexaFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-zorvexa-beam {
+  stroke-dasharray: 6 6;
+  animation: zorvexaBeam 1.6s linear infinite;
+}
+
+.animate-zorvexa-float {
+  animation: zorvexaFloat 5s ease-in-out infinite;
+}

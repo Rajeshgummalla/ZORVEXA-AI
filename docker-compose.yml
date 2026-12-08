@@ -1,0 +1,227 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: devcrew-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-devcrew_admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-change_me_mongo_password}
+      MONGO_INITDB_DATABASE: ${MONGO_DB_NAME:-devcrew_ai}
+    ports:
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - mongo_data:/data/db
+      - ./infrastructure/scripts/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    networks:
+      - devcrew_internal
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: devcrew-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-change_me_redis_password}
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-change_me_redis_password}
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - devcrew_internal
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  sandbox-runner:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/sandbox.Dockerfile
+    container_name: devcrew-sandbox-runner
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: "1.0"
+    environment:
+      SANDBOX_ENV: ${AI_ENGINE_ENV:-development}
+      INTERNAL_SANDBOX_TOKEN: ${SANDBOX_RUNNER_TOKEN:-${INTERNAL_SERVICE_SECRET:-change_me_internal_service_secret_min_32_chars}}
+    networks:
+      - devcrew_sandbox
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, urllib.request; req = urllib.request.Request('http://127.0.0.1:8090/internal/sandbox/health', headers={'X-Internal-Sandbox-Token': os.environ.get('INTERNAL_SANDBOX_TOKEN', '')}); urllib.request.urlopen(req, timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  ai-engine:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/ai-engine.Dockerfile
+    container_name: devcrew-ai-engine
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-ZORVEXA AI}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      AI_ENGINE_HOST: 0.0.0.0
+      AI_ENGINE_PORT: 8000
+      AI_ENGINE_ENV: ${AI_ENGINE_ENV:-development}
+      AI_ENGINE_LOG_LEVEL: ${AI_ENGINE_LOG_LEVEL:-INFO}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-change_me_internal_service_secret_min_32_chars}
+      SANDBOX_RUNNER_URL: http://sandbox-runner:8090
+      SANDBOX_RUNNER_REQUIRED: "true"
+      SANDBOX_RUNNER_TOKEN: ${SANDBOX_RUNNER_TOKEN:-${INTERNAL_SERVICE_SECRET:-change_me_internal_service_secret_min_32_chars}}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_REALTIME_MODEL: ${OPENAI_REALTIME_MODEL:-gpt-realtime}
+      OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-gpt-4o-mini-transcribe}
+      OPENAI_TTS_MODEL: ${OPENAI_TTS_MODEL:-gpt-4o-mini-tts}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_FALLBACK_MODELS: ${LLM_FALLBACK_MODELS:-}
+      SECONDARY_LLM_PROVIDER: ${SECONDARY_LLM_PROVIDER:-}
+      SECONDARY_LLM_API_KEY: ${SECONDARY_LLM_API_KEY:-}
+      SECONDARY_LLM_BASE_URL: ${SECONDARY_LLM_BASE_URL:-}
+      SECONDARY_LLM_MODEL: ${SECONDARY_LLM_MODEL:-}
+    depends_on:
+      sandbox-runner:
+        condition: service_healthy
+    networks:
+      - devcrew_internal
+      - devcrew_sandbox
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, urllib.request; req = urllib.request.Request('http://127.0.0.1:8000/internal/health', headers={'X-Internal-Service-Token': os.environ.get('INTERNAL_SERVICE_SECRET', '')}); urllib.request.urlopen(req, timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: devcrew-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      APP_NAME: ${APP_NAME:-ZORVEXA AI}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      API_PORT: 5000
+      API_HOST: 0.0.0.0
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_INITDB_ROOT_USERNAME:-devcrew_admin}:${MONGO_INITDB_ROOT_PASSWORD:-change_me_mongo_password}@mongodb:27017/${MONGO_DB_NAME:-devcrew_ai}?authSource=admin}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-change_me_redis_password}@redis:6379/0
+      AI_ENGINE_URL: http://ai-engine:8000
+      AI_ENGINE_TIMEOUT_MS: ${AI_ENGINE_TIMEOUT_MS:-10000}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-change_me_internal_service_secret_min_32_chars}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_OAUTH_CALLBACK_URL: ${GITHUB_OAUTH_CALLBACK_URL:-http://localhost:5173/api/v1/github/oauth/callback}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-razorpay}
+      BILLING_CURRENCY: ${BILLING_CURRENCY:-INR}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RAZORPAY_PLAN_PRO_MONTHLY: ${RAZORPAY_PLAN_PRO_MONTHLY:-}
+      RAZORPAY_PLAN_PRO_YEARLY: ${RAZORPAY_PLAN_PRO_YEARLY:-}
+      RAZORPAY_PLAN_ENTERPRISE_MONTHLY: ${RAZORPAY_PLAN_ENTERPRISE_MONTHLY:-}
+      RAZORPAY_PLAN_ENTERPRISE_YEARLY: ${RAZORPAY_PLAN_ENTERPRISE_YEARLY:-}
+      UPI_QR_ENABLED: ${UPI_QR_ENABLED:-true}
+      UPI_VPA: ${UPI_VPA:-g.ganapathirajesh@ptyes}
+      UPI_PAYEE_NAME: ${UPI_PAYEE_NAME:-Gummalla Ganapathirajesh}
+      UPI_QR_IMAGE_URL: ${UPI_QR_IMAGE_URL:-/upi-qr.jpg}
+    ports:
+      - "5000:5000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-engine:
+        condition: service_healthy
+    networks:
+      - devcrew_public
+      - devcrew_internal
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5000/api/v1/health').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+    container_name: devcrew-web
+    restart: unless-stopped
+    ports:
+      - "5173:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - devcrew_public
+
+volumes:
+  mongo_data:
+  redis_data:
+
+networks:
+  devcrew_public:
+    driver: bridge
+  devcrew_internal:
+    driver: bridge
+  devcrew_sandbox:
+    driver: bridge
+    internal: true

@@ -1,0 +1,24 @@
+{
+  "name": "devcrew-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DevCrew AI - Collaborative Multi-Agent Software Development and Code Review Platform",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @devcrew/web dev",
+    "dev:api": "pnpm --filter @devcrew/api dev",
+    "build": "pnpm --filter @devcrew/shared-types build && pnpm --filter @devcrew/web build",
+    "build:web": "pnpm --filter @devcrew/web build",
+    "test": "pnpm --filter @devcrew/api test && pnpm --filter @devcrew/web test",
+    "test:api": "pnpm --filter @devcrew/api test",
+    "test:web": "pnpm --filter @devcrew/web test",
+    "lint": "pnpm --filter @devcrew/web lint && pnpm --filter @devcrew/api lint",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  }
+}
